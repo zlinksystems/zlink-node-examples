@@ -3,11 +3,12 @@ import * as http from 'node:http';
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import {
+  ZLINK_FRAMEWORK_RUNTIME,
   ZLINK_ROUTE_MESH_RUNTIME_OPTIONS,
   ZLinkModule,
   zlinkFramework
 } from '@zlink-systems/nestjs';
-import type { ZLinkRouteMeshRuntimeOptions } from '@zlink-systems/framework';
+import type { ZLinkFrameworkRuntime, ZLinkRouteMeshRuntimeOptions } from '@zlink-systems/framework';
 import {
   ZLinkRedisLocationStore,
   ZLinkRedisRelocationStore
@@ -68,11 +69,11 @@ import { PingHandler } from './Sessions/ping-handler';
         // --8<-- [start:mesh-register]
         // Both sides must name the mesh identically, or they never see each other
         // as peers. The routing id names this node; without it the Framework assigns
-        // a generated one, which a caller cannot type into a URL. A wildcard bind
-        // host needs an advertise host of its own.
+        // a generated one, which a caller cannot type into a URL. This local
+        // example binds and advertises a loopback endpoint.
         const mesh = builder
           .addRouteMesh(TutorialNames.mesh)
-          .listen('tcp://0.0.0.0:7701')
+          .listen('tcp://127.0.0.1:7701')
           .setAdvertiseHost('127.0.0.1')
           .routingId(TutorialNames.serverRoutingId);
         // --8<-- [end:mesh-register]
@@ -114,6 +115,7 @@ import { PingHandler } from './Sessions/ping-handler';
         builder
           .addFanoutChannel(TutorialNames.broadcastChannel)
           .enableSubscriber('tcp://127.0.0.1:7712')
+          .subscribe(PacketNames.maintenanceNotice)
           .addPublishHandler(PacketNames.maintenanceNotice, MaintenanceNoticeSubscriber);
         // --8<-- [end:fanout-subscribe]
 
@@ -143,7 +145,7 @@ import { PingHandler } from './Sessions/ping-handler';
 
         // --8<-- [start:actor-register]
         // One lobby per object server. Newly created players start there.
-        objects.addEntrySpot(LobbySpot);
+        objects.addEntrySpot(LobbySpot, TutorialNames.playerActorType);
 
         // Nodes that register the player type are candidates to host one.
         objects.addActorFactory(TutorialNames.playerActorType, PlayerFactory, (factory) =>
@@ -158,7 +160,7 @@ import { PingHandler } from './Sessions/ping-handler';
         builder
           .addStreamNode(TutorialNames.clientStreamNode)
           .enableActorDispatch()
-          .bind('ws://0.0.0.0:7721')
+          .bind('ws://127.0.0.1:7721')
           .registerSession(GameSessionFactory);
         // --8<-- [end:stream-register]
 
@@ -214,9 +216,16 @@ function setChannelWeight(
 // the client uses, carrying the one route above. The new weight arrives in the
 // query string because the route has no body: POST
 // /admin/channels/{channel}/weight?value=N
-function startAdminHttpServer(mesh: ZLinkRouteMeshRuntimeOptions): http.Server {
+function startAdminHttpServer(
+  mesh: ZLinkRouteMeshRuntimeOptions,
+  runtime: ZLinkFrameworkRuntime
+): http.Server {
   const server = http.createServer((request, response) => {
     const url = new URL(request.url ?? '/', 'http://127.0.0.1');
+    if (request.method === 'GET' && url.pathname === '/ops/ready') {
+      response.writeHead(runtime.status.isReady ? 200 : 503).end();
+      return;
+    }
     const matched = weightRoute.exec(url.pathname);
     if (request.method !== 'POST' || matched === null) {
       response.writeHead(404).end();
@@ -256,10 +265,11 @@ async function main(): Promise<void> {
     logger: ['error', 'warn', 'log']
   });
   startAdminHttpServer(
-    app.get<ZLinkRouteMeshRuntimeOptions>(ZLINK_ROUTE_MESH_RUNTIME_OPTIONS, { strict: false })
+    app.get<ZLinkRouteMeshRuntimeOptions>(ZLINK_ROUTE_MESH_RUNTIME_OPTIONS, { strict: false }),
+    app.get<ZLinkFrameworkRuntime>(ZLINK_FRAMEWORK_RUNTIME, { strict: false })
   );
   console.log(
-    `server listening on tcp://0.0.0.0:7701 (mesh "${TutorialNames.mesh}",` +
+    `server listening on tcp://127.0.0.1:7701 (mesh "${TutorialNames.mesh}",` +
       ` routing id "${TutorialNames.serverRoutingId}")`
   );
   console.log('server admin listening on http://127.0.0.1:5481');

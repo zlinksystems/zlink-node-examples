@@ -2,7 +2,7 @@
 
 A program that the feature guides read through, chapter by chapter. This directory carries over
 **Channel messaging and one id-addressed Spot** from
-[`../../dotnet/tutorial/`](../../dotnet/tutorial/). It does not cover Actor or STREAM.
+[`https://github.com/zlink-systems/zlink/blob/main/framework/languages/dotnet/tutorial`](https://github.com/zlink-systems/zlink/blob/main/framework/languages/dotnet/tutorial). It does not cover Actor or STREAM.
 
 ## Why this is separate from quickstart and the samples
 
@@ -13,6 +13,8 @@ A program that the feature guides read through, chapter by chapter. This directo
 | [`../samples/`](../samples/) | Applications that show a complete business flow |
 
 ## Prerequisites
+
+Bash blocks run on Linux, macOS, and WSL; PowerShell blocks run on Windows PowerShell 7. `cmd` is not supported.
 
 - **Node.js 22 or newer.** `@zlink-systems/zlink` declares `"engines": { "node": ">=22" }`.
   Check with `node --version`.
@@ -31,22 +33,26 @@ A program that the feature guides read through, chapter by chapter. This directo
 Clone the `zlink-node-examples` repository and run this tutorial from its `tutorial/` directory.
 Like quickstart, it references only npm registry packages.
 
+**Linux · macOS · WSL — bash**
+
 ```bash title="linux"
 npm install
 ```
+
+**Windows — PowerShell 7**
 
 ```powershell title="windows"
 npm install
 ```
 
-| Package | Pinned version | Why |
+| Package | Version source | Why |
 |---|---|---|
-| `@zlink-systems/framework` | `0.18.0` | `npm view @zlink-systems/framework versions` → `0.10.0` through `0.18.0` |
-| `@zlink-systems/framework-locations-redis` | `0.18.0` | Same list. The Location Store/Relocation Store implementation the Spot stage needs |
-| `@zlink-systems/nestjs` | `0.18.0` | Same list. Depends on `@zlink-systems/framework: '0.18.0'` exactly |
-| `@nestjs/common`/`@nestjs/core` | `10.4.22` | `@zlink-systems/nestjs@0.18.0` depends on and peer-depends on `^10.4.22` |
-| `reflect-metadata` | `0.2.2` | Satisfies `@zlink-systems/nestjs@0.18.0`'s `^0.2.2` range |
-| `@zlink-systems/zlink` | Not pinned | `@zlink-systems/framework` pins it exactly. 0.18.0 pins `1.2.0`; starting at 0.18.1 it pins `1.2.1`, which ships the win32-x64 prebuild (#656). Left to transitive resolution |
+| `@zlink-systems/framework` | `package.json` | Framework runtime |
+| `@zlink-systems/framework-locations-redis` | `package.json` | Location Store and Relocation Store for the Spot stage |
+| `@zlink-systems/nestjs` | `package.json` | NestJS integration |
+| `@nestjs/common`/`@nestjs/core` | `package.json` | NestJS dependency injection |
+| `reflect-metadata` | `package.json` | Decorator metadata |
+| `@zlink-systems/zlink` | Transitive dependency | `@zlink-systems/framework` pins the Core binding version |
 
 The three `@zlink-systems` package versions are updated by the repository's
 `scripts/local-package/sync-version.py` to match `framework/languages/node/VERSION` (repository
@@ -54,9 +60,13 @@ only). They are never hand-edited.
 
 ## Build
 
+**Linux · macOS · WSL — bash**
+
 ```bash title="linux"
 npm run build
 ```
+
+**Windows — PowerShell 7**
 
 ```powershell title="windows"
 npm run build
@@ -70,9 +80,13 @@ built separately (see "11. STREAM and the Session-Actor Link" below).
 CommonJS, but it is kept separate so the guide example depends only on the
 `@zlink-systems/http-client` package.
 
+**Linux · macOS · WSL — bash**
+
 ```bash title="linux"
 npm run build:http-client
 ```
+
+**Windows — PowerShell 7**
 
 ```powershell title="windows"
 npm run build:http-client
@@ -80,10 +94,12 @@ npm run build:http-client
 
 ## Run
 
-Redis is required (the Spot stage uses it). There is no runner here, so this tutorial starts one
+Complete the [Build](#build) section first. Redis is required (the Spot stage uses it). There is no runner here, so this tutorial starts one
 itself — and you clean it up yourself when done. Following along in two terminals, you can just
 run `npm run server` then `npm run client` directly. The block below does the same thing
 unattended, backgrounding both and leaving their PID in a file.
+
+**Linux · macOS · WSL — bash**
 
 ```bash title="linux"
 docker run -d --rm --name zlink-tutorial-node-redis -p 127.0.0.1:6379:6379 redis:7.2-alpine && until docker exec zlink-tutorial-node-redis redis-cli ping 2>/dev/null | grep -q PONG; do sleep 0.2; done
@@ -91,7 +107,10 @@ npm run server > server.log 2>&1 &
 echo $! > server.pid
 npm run client > client.log 2>&1 &
 echo $! > client.pid
+for i in $(seq 1 60); do curl -sf http://127.0.0.1:5480/players/p1/profile > /dev/null && break; sleep 1; done
 ```
+
+**Windows — PowerShell 7**
 
 ```powershell title="windows"
 docker run -d --rm --name zlink-tutorial-node-redis -p 127.0.0.1:6379:6379 redis:7.2-alpine | Out-Null; if ($LASTEXITCODE -eq 0) { while (-not ((docker exec zlink-tutorial-node-redis redis-cli ping 2>$null) -match 'PONG')) { Start-Sleep -Milliseconds 200 } }
@@ -99,16 +118,19 @@ $serverProc = Start-Process -PassThru -NoNewWindow npm.cmd -ArgumentList 'run','
 Set-Content -Path server.pid -Value $serverProc.Id
 $clientProc = Start-Process -PassThru -NoNewWindow npm.cmd -ArgumentList 'run','client' -RedirectStandardOutput client.log -RedirectStandardError client.err.log
 Set-Content -Path client.pid -Value $clientProc.Id
+foreach ($i in 1..60) { try { Invoke-RestMethod -Uri 'http://127.0.0.1:5480/players/p1/profile' -TimeoutSec 2 | Out-Null; break } catch { Start-Sleep -Seconds 1 } }
 ```
 
 The full feature set is confirmed one step at a time below, under "Steps".
 
 ## Verify
 
+Examples smoke runs this block exactly as written.
+
 The server and client each print a line like this on a healthy start.
 
 ```
-server listening on tcp://0.0.0.0:7701 (mesh "game", routing id "game-server-1")
+server listening on tcp://127.0.0.1:7701 (mesh "game", routing id "game-server-1")
 server admin listening on http://127.0.0.1:5481
 ```
 
@@ -117,41 +139,22 @@ client listening on http://127.0.0.1:5480
 ```
 
 Startup can take up to 45 seconds (especially on a WSL 9p mount like `/mnt/d` — see
-"Troubleshooting" below), so the confirming call retries for up to 60 seconds instead of a
-fixed wait. It always cleans up both processes and the Redis container regardless of outcome,
-and only exits non-zero when the check never succeeded.
+"Troubleshooting" below), so Run waits for readiness for up to 60 seconds instead of using a
+fixed wait. Verify and Stop own their respective actions.
+
+**Linux · macOS · WSL — bash**
 
 ```bash title="linux"
-ready=""
-for _ in $(seq 1 60); do
-  if curl -sf http://127.0.0.1:5480/players/p1/profile > response.json 2>/dev/null; then
-    ready=1
-    break
-  fi
-  sleep 1
-done
-[ -n "$ready" ] && cat response.json
-kill "$(cat client.pid)" "$(cat server.pid)" 2>/dev/null
-docker rm -f zlink-tutorial-node-redis
-[ -n "$ready" ]
+curl -sf http://127.0.0.1:5480/players/p1/profile | grep -q '"playerId":"p1"'
+echo "tutorial-http=ok"
 ```
 
+**Windows — PowerShell 7**
+
 ```powershell title="windows"
-$ready = $false
-for ($i = 0; $i -lt 60; $i++) {
-    try {
-        $response = Invoke-RestMethod http://127.0.0.1:5480/players/p1/profile -ErrorAction Stop
-        $ready = $true
-        break
-    } catch {
-        Start-Sleep -Seconds 1
-    }
-}
-if ($ready) { $response | ConvertTo-Json -Compress }
-taskkill /F /T /PID $(Get-Content client.pid) 2>$null
-taskkill /F /T /PID $(Get-Content server.pid) 2>$null
-docker rm -f zlink-tutorial-node-redis
-if (-not $ready) { exit 1 }
+$profile = Invoke-RestMethod -Uri 'http://127.0.0.1:5480/players/p1/profile'
+if ($profile.playerId -ne 'p1') { throw "tutorial verify failed: $($profile | ConvertTo-Json -Compress)" }
+Write-Output 'tutorial-http=ok'
 ```
 
 On success it returns:
@@ -163,17 +166,67 @@ On success it returns:
 Seeing this means mesh/channel registration and the RouteMesh call path are all working. Expected
 responses for each step are under "Steps" and "Actual output" below.
 
+## Stop
+
+Stop the processes and Redis container started by the Run section.
+
+**Linux · macOS · WSL — bash**
+
+```bash title="linux"
+for pid in "$(cat client.pid)" "$(cat server.pid)"; do
+  pkill -TERM -P "$pid" 2>/dev/null || true
+  kill "$pid" 2>/dev/null || true
+done
+docker rm -f zlink-tutorial-node-redis 2>/dev/null || true
+```
+
+**Windows — PowerShell 7**
+
+```powershell title="windows"
+Get-Content client.pid, server.pid | ForEach-Object {
+  if ($_ -match '^\d+$') { taskkill /PID $_ /T /F 2>$null | Out-Null }
+}
+Get-Job | Stop-Job -ErrorAction SilentlyContinue
+docker rm -f zlink-tutorial-node-redis 2>$null | Out-Null
+# Same as `|| true` in the Linux block: a failed removal does not fail shutdown.
+$global:LASTEXITCODE = 0
+```
+
+## Running from an IDE
+
+Open the `tutorial/` project in WebStorm. In the npm tool window or with each script's gutter ▶,
+run `build` → `server` → `client`. For debugging, create a Node.js run configuration with Working
+directory set to the project directory, JavaScript file `dist/Server/main.js`, and Before launch set
+to npm `build`. Stop with the ■ Stop button.
+
 ## Troubleshooting
 
 | Symptom | Cause and fix |
 |---|---|
 | `docker: Cannot connect to the Docker daemon` | Docker Desktop (or `dockerd`) is not running. Start it and try again |
+| `docker: Error response from daemon: ... port is already allocated` / `Bind for 127.0.0.1:6379 failed` | Another Redis owns 6379. Clear this tutorial's keys as shown below before reusing it, or start with a fresh Redis on 6379 |
 | `curl` returns `Connection refused` | The server (`npm run server`) is not up yet or has died. Check that terminal's log first |
+| A Server started with the same fixed routing id stays `Preparing` after a restart | If the previous MeshNode descriptor is absent after a normal stop, the Location Store waits 15 seconds by default (three times the 5-second lease fencing margin) from its first `Missing` observation before claiming. Keep the Server running; it retries on the owner lease renewal cycle and becomes `Ready` after the claim |
+| The Server fails to start with the same routing id after a forced stop | The previous owner lease can remain valid for up to 30 seconds ([default owner lease TTL](https://github.com/zlink-systems/zlink/blob/main/framework/doc/framework/common/spec/server/05-location-relocation/01-location-runtime.ko.md#L670-L674)). Once the lease is invalid, a Fixed RID claim waits another 15 seconds by default from its first observation. Clearing Store keys does not skip this delay |
 | `EADDRINUSE` (port conflict) | Another process already holds one of the ports in "Ports" below. Stop it, or clean up another running instance of this tutorial first |
 | `npm error gyp ERR! ... ZLINK_CORE_INSTALL_PREFIX must name an absolute installed Core ... package prefix` (Windows) | An earlier framework release pins `@zlink-systems/framework` older than 0.18.1, so it still gets `zlink@1.2.0` — the win32-x64 prebuild (#656) ships from framework 0.18.1 (`zlink@1.2.1`) on. Get that version, or run it under WSL |
 | Same error (macOS) | `@zlink-systems/zlink@1.2.1` also has no `darwin-*` prebuild yet. Run it on Linux (x64) or Windows (0.18.1 on) |
 | `EBADENGINE` (Node version warning) | Node.js is older than 22. Upgrade per "Prerequisites" above |
 | `server listening` takes 20-45 seconds to appear | The project sits on a WSL 9p mount such as `/mnt/d`; module loading alone takes this long there. Moving it to a Linux filesystem (e.g. `~/`) cuts this down |
+
+To clear tutorial data from Redis, stop any earlier instance of this tutorial before clearing its
+Location and Relocation Store records. Run the command for your shell before the [Run](#run) block, then omit
+only its `docker run` line. These commands delete only keys under this tutorial's
+`zlink-tutorial-node:` prefix; they require `redis-cli` connected to the Redis on 6379. Clearing
+these keys does not shorten the Fixed RID restart delay.
+
+```bash title="linux"
+redis-cli --scan --pattern 'zlink-tutorial-node:*' | while IFS= read -r key; do redis-cli DEL "$key" >/dev/null; done
+```
+
+```powershell title="windows"
+redis-cli --scan --pattern 'zlink-tutorial-node:*' | ForEach-Object { redis-cli DEL $_ | Out-Null }
+```
 
 ## Ports
 
@@ -181,11 +234,11 @@ responses for each step are under "Steps" and "Actual output" below.
 |---|---|
 | Client's HTTP | `127.0.0.1:5480` |
 | Server's admin HTTP | `127.0.0.1:5481` |
-| Server's mesh listen | `0.0.0.0:7701` (advertises `127.0.0.1`) |
-| Client's mesh listen | `0.0.0.0:7702` (advertises `127.0.0.1`) |
+| Server's mesh listen | `127.0.0.1:7701` (advertises `127.0.0.1`) |
+| Client's mesh listen | `127.0.0.1:7702` (advertises `127.0.0.1`) |
 | ClientServer channel | `127.0.0.1:7711` |
 | Fanout publisher | `127.0.0.1:7712` |
-| Server's stream listen | `0.0.0.0:7721` (WebSocket) |
+| Server's stream listen | `127.0.0.1:7721` (WebSocket) |
 
 ## Project layout
 
@@ -478,12 +531,25 @@ npm start
 ```
 connected: true
 round trip: 6ms          # STREAM request/reply
+actor bound: p1
 bound player: p1         # binds the connection to a player
-pushed: speedy           # the player pushes over that connection
+pushed: speedy, actor: p1 # connector send and receive without a handle
+actor bound: p2
+bound player: p2
+actor handle: p1
+actor handle: p2
+received actor id: p1
+received actor id: p2
+pushed: speedy-p1, actor: p1           # each handle receives its own push
+pushed: speedy-p2, actor: p2
+actor unbound: p1
+actor unbound: p2
 ```
 
-`pushed` is the key line. The client only sent a nickname change, and instead of a response, it
-received **a notification the player itself pushed**.
+The first `pushed` line uses the connector directly while only p1 is bound. Once p2 binds,
+each Actor handle receives its own push; a connector-level callback also reads the Actor ID
+on those same pushes. Both players share one connection, and the packet's Actor slot selects
+which player receives it.
 
 Things worth knowing on the Node side:
 
@@ -503,12 +569,16 @@ public API of `@zlink-systems/http-client`. One run demonstrates typed, raw, and
 responses, per-request timeout and headers, gzip, redirects, Basic authentication,
 download/upload streams, and exception kinds.
 
+**Linux · macOS · WSL — bash**
+
 ```bash title="linux"
 cd HttpClient
 npm install
 npm run build
 npm start
 ```
+
+**Windows — PowerShell 7**
 
 ```powershell title="windows"
 cd HttpClient
@@ -522,8 +592,8 @@ The output is as follows. The room id and download byte count may differ between
 ```
 first request: p1 rookie
 request shaping: status 200 weight 2
-json body: player created room e9e5fca0-dd78-4fb4-ba8e-3eee41759d3a chat 202
-response kinds: typed 200 raw application/json fetch anonymous
+json body: player 200 room e9e5fca0-dd78-4fb4-ba8e-3eee41759d3a chat 202
+response kinds: typed 200 raw application/json fetch speedy-p2
 compressed response: 200 encoding-removed true
 redirect: 200 p1
 basic auth: without 401 with 200
@@ -551,7 +621,7 @@ $ node dist/Server/main.js
 [Nest] ... LOG [InstanceLoader] ServerModule dependencies initialized
 [Nest] ... LOG [InstanceLoader] DiscoveryModule dependencies initialized
 [Nest] ... LOG [InstanceLoader] ZLinkModule dependencies initialized
-server listening on tcp://0.0.0.0:7701 (mesh "game", routing id "game-server-1")
+server listening on tcp://127.0.0.1:7701 (mesh "game", routing id "game-server-1")
 server admin listening on http://127.0.0.1:5481
 $ node dist/Client/main.js
 [Nest] ... LOG [NestFactory] Starting Nest application...
@@ -729,7 +799,7 @@ marked by `--8<--` markers in the source. Marker names match the .NET tutorial.
 | `session-handler` | `Server/Sessions/ping-handler.ts` |
 | `session-actor-bind` | `Server/Sessions/authenticate-handler.ts` |
 | `stream-register` | `Server/main.ts` |
-| `stream-client` / `session-actor-client` | `StreamClient/main.ts` |
+| `stream-client` / `session-actor-client` / `single-actor-send` / `actor-id-receive` / `actor-handle-events` / `actor-handle-send` / `actor-handle-per-handle-receive` / `actor-handle-send-call` / `actor-handle-receive` | `StreamClient/main.ts` |
 | `http-client-create` | `HttpClient/main.ts` |
 | `http-first-request` | `HttpClient/main.ts` |
 | `http-request-shaping` | `HttpClient/main.ts` |
@@ -754,7 +824,6 @@ Same idea, different names and locations.
 | Handler construction | The DI container finds it in the assembly | Registered directly as a NestJS `provider`. Filters are the same |
 | Filter registration | `options.UseFilter<CallLogFilter>()` | `builder.options({ filters: [CallLogFilter] })`. Array order is execution order |
 | Pinning a routing id | `SetRoutingId(RoutingId.From("game-server-1"))` | `routingId('game-server-1')`. Node's `RoutingId` is a `string` alias |
-| Wildcard bind | `Listen("tcp://0.0.0.0:7201")` alone works | The advertise host must be given too. Without it, `ZLinkConfigurationException` blocks startup |
 | Direct-node handler | `mesh.AddRouteRequestHandler<...>()` | `mesh.addRequestHandler(packetName, Type)` — the same name as the channel side; distinguished by not going through `mesh.channel(...)` |
 | Fanout subscription handler | `AddHandler<TSub, TMsg>()` | `addPublishHandler(packetName, Type)` |
 | ClientServer call | `IZLinkRouteClient.RequestToChannel(...)` handles both mesh channel and ClientServer | **The client differs.** Mesh channel and direct-node calls use `ZLINK_ROUTE_CLIENT`; ClientServer uses `ZLINK_CHANNEL_CLIENT`. `ZLinkRouteClient.requestToChannel` only finds mesh channels |
@@ -789,5 +858,4 @@ checked inside the repository is not included in the mirror repository). The pla
 | Topic | What the documentation says |
 |---|---|
 | `ZLinkRouteClient` carries `sendToSpot`/`requestToSpot` | The Node interface spec, chapter 02 §4, puts both on `ZLinkRouteClient` with a `spotId: SpotId` argument. The public contract `contracts/Channels/RouteCalls.ts`'s `ZLinkRouteClient` has neither (they are on `ZLinkSpotClient`); the implementation `DefaultZLinkRouteClient` has them, but with a `SpotHandle` argument |
-| The NestJS builder's way to name a Fanout subscription topic | Chapter 02 §1's `ZLinkFanoutChannelBuilder` has `subscribe(topic)`, `connect(endpoint)` and `subscriberConnections()`. `@zlink-systems/nestjs`'s `ZLinkNestFanoutChannelBuilder` has none of the three, only `enableSubscriber(endpoint?)`. Registering no topic at all subscribes to everything under an empty prefix |
 | `@zlink-systems/zlink@1.2.0`'s prebuild coverage (resolved by framework 0.18.1's `1.2.1`) | The package's `files` field was written to ship `prebuilds/win32-*/*.dll` and `prebuilds/darwin-*/*.dylib`. 1.2.0's published tarball carried only `prebuilds/linux-x64/`, so Windows and macOS fell back to a source build (#656). 1.2.1 adds `prebuilds/win32-x64/`, and `@zlink-systems/framework` pins that version starting at 0.18.1 — `darwin-*` is still missing |

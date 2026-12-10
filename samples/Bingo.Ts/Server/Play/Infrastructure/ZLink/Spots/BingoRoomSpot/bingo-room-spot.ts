@@ -1,8 +1,12 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { ZLINK_ACTOR_CLIENT, ZLINK_CHANNEL_CLIENT } from '@zlink-systems/nestjs';
+import { ZLinkFrameworkException, ZLinkFrameworkErrorKind } from '@zlink-systems/framework';
 import { BingoRewardItems } from '../../../../../../Shared/Contracts/messages';
 import {
   BingoGameEndedNotify,
+  BingoObservationStateNotify,
+  GetBingoObservationReq,
+  GetBingoObservationRes,
   BingoGameStartedNotify,
   BingoNumberDrawnNotify,
   BingoRewardAcquiredEvent,
@@ -29,6 +33,7 @@ import {
 } from '../../../../Domain/Bingo/bingo-room-models';
 import { SampleNames } from '../../../../../Configuration/sample-names';
 import { BingoRoomTimerHandler } from './Handlers/bingo-room-timer-handler';
+import { BingoRoomCloseTimerHandler } from './Handlers/bingo-room-close-timer-handler';
 import { PlayerActor } from '../../Actors/player-actor';
 import type {
   ZLinkActorClient,
@@ -76,7 +81,10 @@ class BingoRoomSpot implements ZLinkSpot<PlayerActor> {
     }
   >();
   private drawTimer?: ZLinkTimer;
+  private closeTimer?: ZLinkTimer;
+  private closeRequested = false;
   private cleanupStarted = false;
+  private announcedRewardDrawSeq?: number;
 
   constructor(
     @Inject(ZLINK_CHANNEL_CLIENT) private readonly channels: ZLinkChannelClient,
@@ -100,6 +108,7 @@ class BingoRoomSpot implements ZLinkSpot<PlayerActor> {
 
   async onClosing(): Promise<void> {
     await this.drawTimer?.cancel();
+    await this.closeTimer?.cancel();
     this.drawTimer = undefined;
   }
 
@@ -162,6 +171,25 @@ class BingoRoomSpot implements ZLinkSpot<PlayerActor> {
     this.pendingJoins.delete(actorId);
     if (request.observeOnly) {
       this.observerActors.add(actorId);
+      this.announcedRewardDrawSeq = undefined;
+      // Observation receives results only while the game room is alive.
+      let observation: GetBingoObservationRes;
+      try {
+        observation = await this.context.outbound
+          .requestToSpot(request.roomId, new GetBingoObservationReq({}))
+          .submit<GetBingoObservationRes>();
+      } catch (error) {
+        if (
+          error instanceof ZLinkFrameworkException &&
+          error.kind === ZLinkFrameworkErrorKind.NotFound
+        )
+          return;
+        throw error;
+      }
+      await actor.push(new BingoObservationStateNotify({ state: observation.state }));
+      if (observation.state.status !== BingoRoomStatus.Finished && observation.reward != null) {
+        await this.announceReward(observation.reward);
+      }
       console.error(
         `bingo observer joined spot=${this.context.spotId} actor=${actorId} room=${request.roomId}`
       );
@@ -171,13 +199,13 @@ class BingoRoomSpot implements ZLinkSpot<PlayerActor> {
     // Actor's reference, so player pushes are wired here rather than during
     // admission, which observes identity only.
     this.playerIds.add(actorId);
-    // --8<-- [start:doc-bingo-room-join]
     const joined = this.pendingPlayerJoins.get(actorId);
     this.pendingPlayerJoins.delete(actorId);
     const player = this.game.players.find((candidate) => candidate.actor.actorId === actorId);
     if (player === undefined || joined === undefined) {
       throw new Error(`Accepted Bingo actor '${actorId}' has no pending room membership.`);
     }
+    // --8<-- [start:doc-bingo-room-join]
     const record = await this.channels
       .requestToChannel(SampleNames.apiChannel, new GetPlayerRecordReq({ actorId }))
       .yield<GetPlayerRecordRes>();
@@ -187,6 +215,7 @@ class BingoRoomSpot implements ZLinkSpot<PlayerActor> {
     if (!this.playerIds.has(actorId) || this.snapshot().status === BingoRoomStatus.Finished) {
       return;
     }
+    // --8<-- [end:doc-bingo-room-join]
     this.game.setPlayerRecord(actorId, record.wins, record.losses);
     console.error(
       `bingo-record fetched actor=${actorId} wins=${record.wins} losses=${record.losses}`
@@ -204,13 +233,13 @@ class BingoRoomSpot implements ZLinkSpot<PlayerActor> {
     if (joined.started) {
       await this.notifyGameStarted();
     }
-    // --8<-- [end:doc-bingo-room-join]
   }
 
   async onLeaveActor(actor: PlayerActor): Promise<void> {
     const actorId = actor.actorId;
     if (this.observerActors.delete(actorId)) {
       console.error(`bingo-lifecycle room-leave actor=${actorId} spot=${this.context.spotId}`);
+      if (this.observerActors.size === 0) await this.scheduleClose();
       return;
     }
     const state = this.snapshot();
@@ -231,8 +260,23 @@ class BingoRoomSpot implements ZLinkSpot<PlayerActor> {
     );
     console.error(`bingo-lifecycle room-leave actor=${actorId} spot=${this.context.spotId}`);
     if (this.cleanupStarted && this.playerIds.size === 0) {
-      await this.context.close();
+      await this.scheduleClose();
     }
+  }
+
+  tryRequestClose(): boolean {
+    if (this.closeRequested) return false;
+    this.closeRequested = true;
+    return true;
+  }
+
+  private async scheduleClose(): Promise<void> {
+    if (this.closeTimer !== undefined) return;
+    this.closeTimer = await this.context.addTimer(
+      'bingo-room-close',
+      1,
+      BingoRoomCloseTimerHandler
+    );
   }
 
   async onDisconnectActor(_actor: PlayerActor): Promise<void> {}
@@ -272,9 +316,11 @@ class BingoRoomSpot implements ZLinkSpot<PlayerActor> {
       );
       await this.publishReward(state);
       await this.leaveFinishedActors();
+      // --8<-- [start:doc-relocation-ready]
       // §7.6: the completed round is the safe application boundary. This is
       // deliberately the final Framework operation in this turn.
       this.context.relocationReady().defer();
+      // --8<-- [end:doc-relocation-ready]
     }
     return state;
   }
@@ -283,7 +329,8 @@ class BingoRoomSpot implements ZLinkSpot<PlayerActor> {
     if (
       !this.isObserverRoom() ||
       this.settings.observedRoomId !== event.roomId ||
-      this.observerActors.size === 0
+      this.observerActors.size === 0 ||
+      this.announcedRewardDrawSeq === event.drawSeq
     ) {
       console.error(
         `bingo reward ignored spot=${this.context.spotId} observer=${this.isObserverRoom()} observed=${this.settings.observedRoomId ?? '-'} event=${event.roomId} observers=${this.observerActors.size}`
@@ -303,6 +350,7 @@ class BingoRoomSpot implements ZLinkSpot<PlayerActor> {
         )
       )
     );
+    this.announcedRewardDrawSeq = event.drawSeq;
   }
 
   verifyStopObserving(actorId: string, request: StopObservingBingoEventsReq): boolean {
@@ -379,17 +427,28 @@ class BingoRoomSpot implements ZLinkSpot<PlayerActor> {
     isHost: boolean,
     state: BingoRoomSnapshot
   ): Promise<void> {
-    await this.pushPlayers(
-      this.playerActors().filter((entry) => entry !== actorId),
-      new DeliverPlayerJoinedMsg({
-        notification: new PlayerJoinedNotify({
-          roomId: this.roomId,
-          actorId,
-          displayName,
-          seat,
-          isHost,
-          state
-        })
+    const recipients = this.playerActors().filter((entry) => entry !== actorId);
+    const payload = new DeliverPlayerJoinedMsg({
+      notification: new PlayerJoinedNotify({
+        roomId: this.roomId,
+        actorId,
+        displayName,
+        seat,
+        isHost,
+        state
+      })
+    });
+    await Promise.all(
+      recipients.map(async (recipient) => {
+        try {
+          await this.notifyActor(recipient, payload);
+        } catch (error) {
+          if (!(error instanceof ZLinkFrameworkException)) throw error;
+          console.error(
+            `bingo-player-joined-notify-failed room=${this.roomId} recipient=${recipient}`,
+            error
+          );
+        }
       })
     );
   }
@@ -422,25 +481,31 @@ class BingoRoomSpot implements ZLinkSpot<PlayerActor> {
     });
   }
 
-  private async publishReward(state: BingoRoomSnapshot): Promise<void> {
+  observation(): GetBingoObservationRes {
+    if (this.isObserverRoom()) throw new Error('Observer room does not own game state.');
+    const state = this.snapshot();
+    return new GetBingoObservationRes({ state, reward: this.rewardFor(state) });
+  }
+
+  private rewardFor(state: BingoRoomSnapshot): BingoRewardAcquiredEvent | null {
     const winner = state.winners.at(0);
-    if (winner === undefined) {
-      return;
-    }
+    if (state.status !== BingoRoomStatus.Finished || winner === undefined) return null;
+    return new BingoRewardAcquiredEvent({
+      roomId: state.roomId,
+      actorId: winner,
+      drawSeq: state.drawSeq,
+      itemId: BingoRewardItems.goldenDauberId,
+      itemName: BingoRewardItems.goldenDauberName,
+      rarity: BingoRewardItems.legendaryRarity
+    });
+  }
+
+  private async publishReward(state: BingoRoomSnapshot): Promise<void> {
+    const reward = this.rewardFor(state);
+    if (reward === null) return;
     // --8<-- [start:doc-bingo-reward-publish]
     await this.context.outbound
-      .publish(
-        SampleNames.roomRewardChannel,
-        SampleNames.roomRewardTopic,
-        new BingoRewardAcquiredEvent({
-          roomId: state.roomId,
-          actorId: winner,
-          drawSeq: state.drawSeq,
-          itemId: BingoRewardItems.goldenDauberId,
-          itemName: BingoRewardItems.goldenDauberName,
-          rarity: BingoRewardItems.legendaryRarity
-        })
-      )
+      .publish(SampleNames.roomRewardChannel, SampleNames.roomRewardTopic, reward)
       .submit();
     // --8<-- [end:doc-bingo-reward-publish]
   }

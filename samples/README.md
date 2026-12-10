@@ -19,10 +19,12 @@ Only TicTacToe wires a MeshNode peer endpoint by hand. The other samples use the
 store to find Spot and Actor placement and to wire up peers.
 
 Language-neutral content — business flow, message contracts and the smoke sequence — is owned by
-the repository's [common sample document](../../../doc/framework/common/sample/README.en.md) (only
+the repository's [common sample document](https://github.com/zlink-systems/zlink/blob/main/framework/doc/framework/common/sample/README.en.md) (only
 reachable from inside the repository; not needed to run the samples).
 
 ## Prerequisites
+
+Bash blocks run on Linux, macOS, and WSL; PowerShell blocks run on Windows PowerShell 7. `cmd` is not supported.
 
 - **Node.js 22 or newer.** `@zlink-systems/zlink` declares `"engines": { "node": ">=22" }`.
   Check with `node --version`. Starting at `@zlink-systems/framework` 0.18.1, it pins
@@ -31,10 +33,11 @@ reachable from inside the repository; not needed to run the samples).
 - **Docker Desktop (or Docker Engine) running.** Nothing else. Each sample runner creates its own
   Redis container (`redis:7.2-alpine`) and removes it when it exits, so you never install or start
   Redis yourself.
-- **Samples that need Chromium install Playwright inside their own directory.** All six samples
+- **Standalone samples that need Chromium install Playwright inside their own directory.** All six samples
   except `ShoppingMall.Ts` (including `ZoneWorld`) run their client in a real Chromium — see the
   "Client runtime" column above. After `npm install`, run `npm run browser:install` once in that
-  sample's directory. `ShoppingMall.Ts` uses a plain Node.js HTTP client, so it never needs this.
+  sample's directory. In the repository, use the workspace command below instead. `ShoppingMall.Ts`
+  uses a plain Node.js HTTP client, so it never needs this.
 
 ## Download and install
 
@@ -43,11 +46,15 @@ That directory contains `Bingo.Ts/`, `TicTacToe.Ts/`, … the seven samples. Eac
 `@zlink-systems/*` from the npm registry at the version that sample pins. Samples are not an npm
 workspace, so install each one separately.
 
+**Linux · macOS · WSL — bash**
+
 ```bash title="linux"
 cd Bingo.Ts
 npm install
 npm run browser:install   # only for samples that use Chromium (all but ShoppingMall.Ts)
 ```
+
+**Windows — PowerShell 7**
 
 ```powershell title="windows"
 Set-Location Bingo.Ts
@@ -60,19 +67,41 @@ Repeat with the other sample names in place of `Bingo.Ts` (`DeliveryDispatch.Ts`
 plan to check is fine.
 
 Inside the repository, sharing the Node framework workspace, you can prepare everything at once
-from the workspace root instead.
+from the workspace root instead. Build the local binding and HTTP client packages before `npm ci`:
+the workspace depends on a tarball under `.artifacts/node-install/npm/`. Then build the framework
+so the samples can link its `dist` output. Do not run `npm install` in individual sample directories.
 
-```bash
+**Linux · WSL — bash (from the repository root)**
+
+```bash title="linux"
+scripts/local-package/build-wsl.sh node
+scripts/local-package/http-client/build-wsl.sh node
 cd framework/languages/node
+npm ci
+npm run build
+npm run browser:install
+```
+
+**Windows — PowerShell 7 (from the repository root)**
+
+```powershell title="windows"
+$prefix = & .\scripts\local-package\core\fetch-release.ps1
+.\scripts\local-package\node\build-windows.ps1 -CorePrefix $prefix
+.\framework\languages\node\build-windows.ps1 -SkipSamples
+Set-Location framework/languages/node
 npm ci
 npm run browser:install
 ```
 
+The Windows framework build creates the local HTTP client tarball and framework `dist` output.
+
 ## Build
 
-There is no separate build step. Each sample's `npm run sample` (which `run_sample.*` calls)
+There is no separate sample build step after installation. Each sample's `npm run sample` (which `run_sample.*` calls)
 runs `npm run build` automatically before it runs. To pre-build several samples at once on
 Windows, use `build_samples.ps1`.
+
+**Windows — PowerShell 7**
 
 ```powershell title="windows"
 ./build_samples.ps1 Bingo.Ts TicTacToe.Ts
@@ -86,9 +115,13 @@ Linux/WSL has no separate build step — `run_sample.sh` in "Run" below builds i
 Each sample has a `run_sample.sh` (Linux/WSL) and `run_sample.ps1` (Windows); one invocation runs
 one sample. Call it from this directory as-is.
 
+**Linux · macOS · WSL — bash**
+
 ```bash title="linux"
 ./TicTacToe.Ts/run_sample.sh
 ```
+
+**Windows — PowerShell 7**
 
 ```powershell title="windows"
 ./TicTacToe.Ts/run_sample.ps1
@@ -98,7 +131,7 @@ Checking all seven means seven invocations. Put `DeliveryDispatch.Ts`, `GameQues
 `ShoppingMall.Ts`, `SupportChat.Ts`, `TicTacToe.Ts`, `ZoneWorld` in place of `Bingo.Ts` in turn to
 run them one at a time (only `ZoneWorld` has no `.Ts` suffix). The detailed criteria for how a
 run works are owned by the repository's
-[common sample document](../../../doc/framework/common/sample/README.en.md), in the section on
+[common sample document](https://github.com/zlink-systems/zlink/blob/main/framework/doc/framework/common/sample/README.en.md), in the section on
 sample run scripts and Redis isolation.
 
 The runner generates each role's config file, starts the servers, starts its own Redis container,
@@ -107,6 +140,8 @@ For example, Bingo's full client flow can be seen in
 [`Bingo.Ts/Client/bingo-client-scenario.ts`](Bingo.Ts/Client/bingo-client-scenario.ts).
 
 ## Verify
+
+Examples smoke runs this block exactly as written.
 
 Every runner prints `PASS <Sample>` as the last line of standard output and exits `0` on success.
 
@@ -154,5 +189,5 @@ headless Chromium — it is never used as the Stream Connector's client runtime.
 as the shared TypeScript source (`framework/languages/shared_sample/zoneworld/client/`) that every
 language's server connects to, and this one directory is self-contained on its own. See the
 repository's
-[TypeScript Stream Connector guide](../../../doc/framework/node/guide/stream-connector/README.en.md)
+[TypeScript Stream Connector guide](https://github.com/zlink-systems/zlink/blob/main/framework/doc/framework/node/guide/stream-connector/README.en.md)
 for how to use the connector.

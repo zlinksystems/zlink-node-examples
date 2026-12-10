@@ -5,6 +5,12 @@ import path from 'node:path';
 import process from 'node:process';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import {
+  applicationPortRange,
+  leaseLoopbackPort,
+  redisPortRange,
+  releasePortLease as releaseLeaseFile
+} from './port-lease.mjs';
 
 const runnerRoot = path.dirname(fileURLToPath(import.meta.url));
 const standaloneSampleRoot = path.basename(runnerRoot) === 'scripts'
@@ -40,12 +46,10 @@ let logDir;
 let workDir;
 
 const children = [];
-const reservedPorts = new Set();
 const portLeases = new Map();
-const sharedPortLeaseDir = path.join(os.tmpdir(), 'zlink-sample-port-leases');
-const redisPortRange = { min: 28000, max: 28099 };
-const applicationPortRange = { min: 28100, max: 29999 };
 const dockerCommandTimeoutMs = 10_000;
+const processExitPollIntervalMs = 50;
+const sampleProcessShutdownGracePeriodMs = 30_000;
 let redisContainer;
 let failed = false;
 let cleaning = false;
@@ -168,6 +172,7 @@ function createContext(redisEndpoint) {
     waitHttp,
     waitLog,
     waitAnyLog,
+    waitLogCount,
     assertLogCount,
     async runNode(entry, args = [], extraEnv = {}) {
       await run(process.execPath, [entry, ...args], { cwd: sampleRoot, env: { ...env, ...extraEnv } });
@@ -221,6 +226,9 @@ function createContext(redisEndpoint) {
         env
       );
       return {
+        observe(stage) {
+          fs.writeFileSync(`${completionSignalPath}.${stage}`, 'observed\n', { mode: 0o600 });
+        },
         async complete() {
           if (state.status !== undefined) {
             throw new Error(`Browser sample exited before lifecycle evidence completed. See ${state.logPath}.`);
@@ -239,7 +247,7 @@ function createContext(redisEndpoint) {
 
 async function waitForExit(state) {
   const deadline = Date.now() + 10_000;
-  while (state.status === undefined && Date.now() < deadline) await sleep(50);
+  while (state.status === undefined && Date.now() < deadline) await sleep(processExitPollIntervalMs);
   if (state.status === undefined) throw new Error(`${state.name} did not stop within 10 seconds.`);
   await state.exited;
 }
@@ -261,74 +269,16 @@ async function reserveBrowserSafePort() {
 }
 
 async function reserveLeasedPort(range, purpose) {
-  for (let attempt = 0; attempt < 200; attempt += 1) {
-    assertRunning();
-    const port = range.min + Math.floor(Math.random() * (range.max - range.min + 1));
-    if (reservedPorts.has(port)) continue;
-    const leasePath = acquirePortLease(port);
-    if (leasePath === undefined) continue;
-    const available = await canBind(port);
-    if (stopSignal !== undefined || cleaning) {
-      fs.rmSync(leasePath, { force: true });
-      assertRunning();
-    }
-    if (available) {
-      reservedPorts.add(port);
-      portLeases.set(port, leasePath);
-      return port;
-    }
-    fs.rmSync(leasePath, { force: true });
-  }
-  throw new Error(`Unable to reserve a ${purpose} loopback port.`);
-}
-
-function acquirePortLease(port) {
-  fs.mkdirSync(sharedPortLeaseDir, { recursive: true, mode: 0o700 });
-  const leasePath = path.join(sharedPortLeaseDir, `${port}.lock`);
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    try {
-      const descriptor = fs.openSync(leasePath, 'wx', 0o600);
-      fs.writeFileSync(descriptor, `${process.pid}\n`);
-      fs.closeSync(descriptor);
-      return leasePath;
-    } catch (error) {
-      if (error?.code !== 'EEXIST') throw error;
-      let owner;
-      try {
-        owner = Number.parseInt(fs.readFileSync(leasePath, 'utf8'), 10);
-      } catch (readError) {
-        if (readError?.code === 'ENOENT') continue;
-        throw readError;
-      }
-      if (Number.isInteger(owner) && isProcessRunning(owner)) return undefined;
-      fs.rmSync(leasePath, { force: true });
-    }
-  }
-  return undefined;
+  const lease = await leaseLoopbackPort(range, { exclude: portLeases, checkRunning: assertRunning });
+  if (lease === undefined) throw new Error(`Unable to reserve a ${purpose} loopback port.`);
+  portLeases.set(lease.port, lease.leasePath);
+  return lease.port;
 }
 
 function releasePortLease(port) {
   const leasePath = portLeases.get(port);
-  if (leasePath !== undefined) fs.rmSync(leasePath, { force: true });
+  if (leasePath !== undefined) releaseLeaseFile(leasePath);
   portLeases.delete(port);
-  reservedPorts.delete(port);
-}
-
-function isProcessRunning(pid) {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return error?.code === 'EPERM';
-  }
-}
-
-function canBind(port) {
-  return new Promise((resolve) => {
-    const server = net.createServer();
-    server.once('error', () => resolve(false));
-    server.listen(port, '127.0.0.1', () => server.close(() => resolve(true)));
-  });
 }
 
 async function startRedis() {
@@ -428,11 +378,12 @@ function startCommand(name, command, args, options = {}) {
   const logPath = path.join(logDir, `${name}.log`);
   const output = fs.openSync(logPath, 'a');
   const invocation = platformCommand(command, args);
+  const childEnv = { ...(options.env ?? process.env), TEMP: workDir, TMP: workDir, TMPDIR: workDir };
   let child;
   try {
     child = spawn(invocation.executable, invocation.args, {
       cwd: options.cwd ?? sampleRoot,
-      env: options.env ?? process.env,
+      env: childEnv,
       detached: process.platform !== 'win32',
       windowsHide: true,
       // Descendants inherit these pipes. 'close' waits for their output handles too.
@@ -500,6 +451,17 @@ async function waitAnyLog(candidates) {
       const target = path.join(logDir, `${name}.log`);
       return fs.existsSync(target) && fs.readFileSync(target, 'utf8').includes(marker);
     })
+  );
+}
+
+async function waitLogCount(names, marker, expected) {
+  await waitUntil(`${names.join('/')} log marker '${marker}' ${expected} time(s)`, async () =>
+    names.reduce((count, name) => {
+      const target = path.join(logDir, `${name}.log`);
+      return fs.existsSync(target)
+        ? count + fs.readFileSync(target, 'utf8').split(marker).length - 1
+        : count;
+    }, 0) >= expected
   );
 }
 
@@ -581,28 +543,23 @@ async function cleanChildren() {
   for (const state of [...active].reverse()) {
     signalChild(state, 'SIGTERM');
   }
-  // Keep the existing grace deadline; finish as soon as the owned processes close.
-  let deadline;
-  try {
-    await Promise.race([Promise.all(exited), new Promise((resolve) => {
-      deadline = setTimeout(resolve, 500);
-    })]);
-  } finally {
-    clearTimeout(deadline);
+  const shutdownDeadline = Date.now() + sampleProcessShutdownGracePeriodMs;
+  while (active.some((state) => !state.closed) && Date.now() < shutdownDeadline) {
+    await sleep(processExitPollIntervalMs);
   }
+  for (const state of [...active].reverse()) {
+    signalChild(state, 'SIGKILL');
+  }
+  await Promise.all(exited);
   for (const state of active) {
     if (state.exitCode === 137 || state.exitCode === -9 || state.signalCode === 'SIGKILL') {
       teardownFailures.set(state, state.signalCode ?? state.exitCode);
     }
-    if (!state.closed) {
-      if (signalChild(state, 'SIGKILL')) teardownFailures.set(state, 'SIGKILL');
-    }
   }
-  await Promise.all(exited);
   if (redisContainer) {
     removeRedisAttempt(redisContainer, '');
   }
-  for (const leasePath of portLeases.values()) fs.rmSync(leasePath, { force: true });
+  for (const leasePath of portLeases.values()) releaseLeaseFile(leasePath);
   portLeases.clear();
   if (teardownFailures.size > 0) {
     throw new Error([...teardownFailures]

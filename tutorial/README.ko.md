@@ -1,7 +1,7 @@
 # Node/TypeScript Tutorial
 
 기능별 guide가 코드를 읽는 프로그램이다. 이 디렉터리는
-[`../../dotnet/tutorial/`](../../dotnet/tutorial/)의 **Channel 메시징과 id로 호출하는 Spot**을
+[`https://github.com/zlink-systems/zlink/blob/main/framework/languages/dotnet/tutorial`](https://github.com/zlink-systems/zlink/blob/main/framework/languages/dotnet/tutorial)의 **Channel 메시징과 id로 호출하는 Spot**을
 Node로 구현한다. Actor·STREAM은 다루지 않는다.
 
 ## quickstart·샘플과 나눠 두는 이유
@@ -13,6 +13,8 @@ Node로 구현한다. Actor·STREAM은 다루지 않는다.
 | [`../samples/`](../samples/) | 완결된 업무 흐름을 보이는 application |
 
 ## 전제 조건
+
+bash 블록은 Linux·macOS·WSL에서, PowerShell 블록은 Windows PowerShell 7에서 실행한다. `cmd`는 지원하지 않는다.
 
 - **Node.js 22 이상.** `@zlink-systems/zlink`가 `"engines": { "node": ">=22" }`를 선언한다.
   `node --version`으로 확인한다.
@@ -31,31 +33,39 @@ Node로 구현한다. Actor·STREAM은 다루지 않는다.
 `zlink-node-examples` 저장소를 clone하고 `tutorial/`에서 실행한다. 이 tutorial은
 quickstart와 같이 npm registry의 패키지만 참조한다.
 
+**Linux · macOS · WSL — bash**
+
 ```bash title="linux"
 npm install
 ```
+
+**Windows — PowerShell 7**
 
 ```powershell title="windows"
 npm install
 ```
 
-| 패키지 | 고정한 버전 | 근거 |
+| 패키지 | 버전 기준 | 용도 |
 |---|---|---|
-| `@zlink-systems/framework` | `0.18.0` | `npm view @zlink-systems/framework versions` → `0.10.0`부터 `0.18.0`까지 |
-| `@zlink-systems/framework-locations-redis` | `0.18.0` | 같은 목록. Spot 단계의 Location Store·Relocation Store 구현이다 |
-| `@zlink-systems/nestjs` | `0.18.0` | 같은 목록. `@zlink-systems/framework: '0.18.0'`을 정확히 고정해 의존한다 |
-| `@nestjs/common`·`@nestjs/core` | `10.4.22` | `@zlink-systems/nestjs@0.18.0`이 `^10.4.22`를 의존·peer 의존한다 |
-| `reflect-metadata` | `0.2.2` | `@zlink-systems/nestjs@0.18.0`의 `^0.2.2` 범위를 만족한다 |
-| `@zlink-systems/zlink` | 고정하지 않는다 | `@zlink-systems/framework`가 정확히 고정한다. 0.18.0은 `1.2.0`, 0.18.1부터는 win32-x64 prebuild(#656)가 있는 `1.2.1`이다. 전이 해석에 맡긴다 |
+| `@zlink-systems/framework` | `package.json` | Framework runtime |
+| `@zlink-systems/framework-locations-redis` | `package.json` | Spot 단계의 Location Store와 Relocation Store |
+| `@zlink-systems/nestjs` | `package.json` | NestJS 통합 |
+| `@nestjs/common`·`@nestjs/core` | `package.json` | NestJS 의존성 주입 |
+| `reflect-metadata` | `package.json` | decorator metadata |
+| `@zlink-systems/zlink` | 전이 의존성 | `@zlink-systems/framework`가 Core binding 버전을 고정한다 |
 
 `@zlink-systems` package 버전은 저장소의 `scripts/local-package/sync-version.py`가
 `framework/languages/node/VERSION`에 맞춰 갱신한다(저장소 안에서만 해당). 직접 수정하지 않는다.
 
 ## 빌드
 
+**Linux · macOS · WSL — bash**
+
 ```bash title="linux"
 npm run build
 ```
+
+**Windows — PowerShell 7**
 
 ```powershell title="windows"
 npm run build
@@ -68,9 +78,13 @@ Session-Actor 연결" 참고).
 `HttpClient`도 자기 `package.json`을 가진 별도 프로젝트다. CommonJS로 빌드할 수 있지만
 가이드가 참조하는 `@zlink-systems/http-client` 패키지만 의존하도록 분리한다.
 
+**Linux · macOS · WSL — bash**
+
 ```bash title="linux"
 npm run build:http-client
 ```
+
+**Windows — PowerShell 7**
 
 ```powershell title="windows"
 npm run build:http-client
@@ -78,10 +92,12 @@ npm run build:http-client
 
 ## 실행
 
-Redis가 필요하다(Spot 단계가 사용한다). runner가 없으므로 이 tutorial에서는 Redis container를 직접
+[빌드](#빌드) 절을 먼저 마친다. Redis가 필요하다(Spot 단계가 사용한다). runner가 없으므로 이 tutorial에서는 Redis container를 직접
 실행하고 종료 시 정리한다. 별도 terminal에서 실행할 때는 Server를 먼저
 `npm run server`, Client를 `npm run client`로 실행할 수 있다. 아래 블록은 같은
 절차를 백그라운드 process로 실행하고 PID를 파일에 기록한다.
+
+**Linux · macOS · WSL — bash**
 
 ```bash title="linux"
 docker run -d --rm --name zlink-tutorial-node-redis -p 127.0.0.1:6379:6379 redis:7.2-alpine && until docker exec zlink-tutorial-node-redis redis-cli ping 2>/dev/null | grep -q PONG; do sleep 0.2; done
@@ -89,7 +105,10 @@ npm run server > server.log 2>&1 &
 echo $! > server.pid
 npm run client > client.log 2>&1 &
 echo $! > client.pid
+for i in $(seq 1 60); do curl -sf http://127.0.0.1:5480/players/p1/profile > /dev/null && break; sleep 1; done
 ```
+
+**Windows — PowerShell 7**
 
 ```powershell title="windows"
 docker run -d --rm --name zlink-tutorial-node-redis -p 127.0.0.1:6379:6379 redis:7.2-alpine | Out-Null; if ($LASTEXITCODE -eq 0) { while (-not ((docker exec zlink-tutorial-node-redis redis-cli ping 2>$null) -match 'PONG')) { Start-Sleep -Milliseconds 200 } }
@@ -97,16 +116,19 @@ $serverProc = Start-Process -PassThru -NoNewWindow npm.cmd -ArgumentList 'run','
 Set-Content -Path server.pid -Value $serverProc.Id
 $clientProc = Start-Process -PassThru -NoNewWindow npm.cmd -ArgumentList 'run','client' -RedirectStandardOutput client.log -RedirectStandardError client.err.log
 Set-Content -Path client.pid -Value $clientProc.Id
+foreach ($i in 1..60) { try { Invoke-RestMethod -Uri 'http://127.0.0.1:5480/players/p1/profile' -TimeoutSec 2 | Out-Null; break } catch { Start-Sleep -Seconds 1 } }
 ```
 
 전체 기능은 아래 "단계"에서 순서대로 확인한다.
 
 ## 검증
 
+examples-smoke는 이 블록을 그대로 실행한다.
+
 Server와 Client가 각각 아래 줄을 기록하면 정상적으로 시작한 상태다.
 
 ```
-server listening on tcp://0.0.0.0:7701 (mesh "game", routing id "game-server-1")
+server listening on tcp://127.0.0.1:7701 (mesh "game", routing id "game-server-1")
 server admin listening on http://127.0.0.1:5481
 ```
 
@@ -115,41 +137,22 @@ client listening on http://127.0.0.1:5480
 ```
 
 시작에는 최대 45초가 걸릴 수 있다(`/mnt/d` 같은 WSL 9p mount 위라면 특히 — 아래
-「문제 해결」 참고). 확인 호출은 고정된 대기 대신 최대 60초 retry loop로 실행한다. 성공 여부와
-관계없이 두 process와 Redis container를 정리하며, 확인에 실패한 경우에만 0이 아닌
-상태로 끝난다.
+「문제 해결」 참고). 실행 절은 고정된 대기 대신 최대 60초 동안 준비를 기다리고, 검증과
+정리는 다음 두 절이 각각 소유한다.
+
+**Linux · macOS · WSL — bash**
 
 ```bash title="linux"
-ready=""
-for _ in $(seq 1 60); do
-  if curl -sf http://127.0.0.1:5480/players/p1/profile > response.json 2>/dev/null; then
-    ready=1
-    break
-  fi
-  sleep 1
-done
-[ -n "$ready" ] && cat response.json
-kill "$(cat client.pid)" "$(cat server.pid)" 2>/dev/null
-docker rm -f zlink-tutorial-node-redis
-[ -n "$ready" ]
+curl -sf http://127.0.0.1:5480/players/p1/profile | grep -q '"playerId":"p1"'
+echo "tutorial-http=ok"
 ```
 
+**Windows — PowerShell 7**
+
 ```powershell title="windows"
-$ready = $false
-for ($i = 0; $i -lt 60; $i++) {
-    try {
-        $response = Invoke-RestMethod http://127.0.0.1:5480/players/p1/profile -ErrorAction Stop
-        $ready = $true
-        break
-    } catch {
-        Start-Sleep -Seconds 1
-    }
-}
-if ($ready) { $response | ConvertTo-Json -Compress }
-taskkill /F /T /PID $(Get-Content client.pid) 2>$null
-taskkill /F /T /PID $(Get-Content server.pid) 2>$null
-docker rm -f zlink-tutorial-node-redis
-if (-not $ready) { exit 1 }
+$profile = Invoke-RestMethod -Uri 'http://127.0.0.1:5480/players/p1/profile'
+if ($profile.playerId -ne 'p1') { throw "tutorial verify failed: $($profile | ConvertTo-Json -Compress)" }
+Write-Output 'tutorial-http=ok'
 ```
 
 성공하면 아래 값을 반환한다.
@@ -161,17 +164,66 @@ if (-not $ready) { exit 1 }
 이 값은 mesh·channel 등록과 RouteMesh 호출 경로가 정상임을 나타낸다. 각 단계의
 기대 응답은 아래 "단계"와 "실제 출력"에 있다.
 
+## 종료
+
+실행 절에서 시작한 process와 Redis 컨테이너를 종료한다.
+
+**Linux · macOS · WSL — bash**
+
+```bash title="linux"
+for pid in "$(cat client.pid)" "$(cat server.pid)"; do
+  pkill -TERM -P "$pid" 2>/dev/null || true
+  kill "$pid" 2>/dev/null || true
+done
+docker rm -f zlink-tutorial-node-redis 2>/dev/null || true
+```
+
+**Windows — PowerShell 7**
+
+```powershell title="windows"
+Get-Content client.pid, server.pid | ForEach-Object {
+  if ($_ -match '^\d+$') { taskkill /PID $_ /T /F 2>$null | Out-Null }
+}
+Get-Job | Stop-Job -ErrorAction SilentlyContinue
+docker rm -f zlink-tutorial-node-redis 2>$null | Out-Null
+# Linux 블록의 `|| true`와 같다. 지울 컨테이너가 없어도 종료는 성공이다.
+$global:LASTEXITCODE = 0
+```
+
+## IDE에서 실행
+
+WebStorm에서 `tutorial/` project를 연다. npm tool window 또는 각 script의 gutter ▶에서
+`build` → `server` → `client` 순서로 실행한다. 디버깅할 때는 Node.js run configuration을
+만들어 Working directory를 project directory, JavaScript file을 `dist/Server/main.js`로
+지정하고 Before launch에 npm `build`를 둔다. 종료는 ■ Stop 버튼으로 한다.
+
 ## 문제 해결
 
 | 증상 | 원인과 조치 |
 |---|---|
 | `docker: Cannot connect to the Docker daemon` | Docker Desktop(또는 dockerd)이 실행 중이 아니다. 시작한 뒤 다시 실행한다 |
+| `docker: Error response from daemon: ... port is already allocated` / `Bind for 127.0.0.1:6379 failed` | 6379를 다른 Redis가 쓰고 있다. 아래와 같이 이 tutorial의 키를 삭제한 뒤 사용하거나, 6379에서 새 Redis를 실행한다 |
 | `curl`이 `Connection refused`를 반환한다 | Server(`npm run server`)가 아직 시작하지 않았거나 종료됐다. 해당 터미널의 로그를 확인한다 |
+| 같은 고정 routing id로 재시작한 Server가 `Preparing`에 머문다 | 정상 종료 뒤에도 이전 MeshNode descriptor가 없으면 Location Store가 `Missing`을 처음 관찰한 시점부터 기본 15초(lease fencing margin 5초의 3배)를 기다린 뒤 claim한다. 이 동안 Server를 계속 실행하면 renew 주기마다 다시 시도해 `Ready`가 된다 |
+| 강제 종료 뒤 같은 routing id Server의 시작에 실패한다 | 이전 owner lease는 최대 30초 동안 유효할 수 있다([owner lease TTL 기본값](https://github.com/zlink-systems/zlink/blob/main/framework/doc/framework/common/spec/server/05-location-relocation/01-location-runtime.ko.md#L670-L674)). lease가 무효가 된 뒤 Fixed RID claim은 최초 관찰부터 기본 15초를 더 기다린다. Store 키를 지워도 이 대기는 건너뛸 수 없다 |
 | `EADDRINUSE`(포트 충돌) | 아래 「포트」 표의 포트 중 하나를 다른 프로세스가 이미 쓰고 있다. 그 프로세스를 종료하거나 이 tutorial의 다른 실행 중인 인스턴스를 먼저 정리한다 |
 | `npm error gyp ERR! ... ZLINK_CORE_INSTALL_PREFIX must name an absolute installed Core ... package prefix`(Windows) | 이전 framework release가 고정한 `@zlink-systems/framework`가 아직 0.18.1 미만이라 `zlink@1.2.0`만 받는다 — win32-x64 prebuild(#656)는 framework 0.18.1(`zlink@1.2.1`)부터다. 그 버전으로 다시 받거나 WSL에서 실행한다 |
 | 위와 같은 오류(macOS) | `@zlink-systems/zlink@1.2.1`에도 아직 `darwin-*` prebuild가 없다. Linux(x64)나 Windows(0.18.1부터)에서 실행한다 |
 | `EBADENGINE`(Node 버전 경고) | Node.js 22 미만이다. 위 「전제 조건」대로 22 이상으로 올린다 |
 | `server listening`이 표시되기까지 20~45초가 걸린다 | 프로젝트가 `/mnt/d` 같은 WSL의 9p mount 위에 있으면 module load에 이 시간이 걸린다. Linux 파일 시스템(`~/` 등)으로 옮기면 줄어든다 |
+
+기존 Redis의 tutorial 데이터를 비우려면 이전에 실행한 이 tutorial의 process를 먼저 종료하고
+Location Store와 Relocation Store의 기록을 삭제한다. 사용하는 셸에서 다음 명령을 실행한 뒤 [실행](#실행) 블록에서
+`docker run` 행만 생략한다. 이 명령은 이 tutorial의 `zlink-tutorial-node:` 접두사에 속한 키만
+삭제하며, 6379의 Redis에 연결된 `redis-cli`가 필요하다. Fixed RID 재시작 대기는 이 키 삭제로 짧아지지 않는다.
+
+```bash title="linux"
+redis-cli --scan --pattern 'zlink-tutorial-node:*' | while IFS= read -r key; do redis-cli DEL "$key" >/dev/null; done
+```
+
+```powershell title="windows"
+redis-cli --scan --pattern 'zlink-tutorial-node:*' | ForEach-Object { redis-cli DEL $_ | Out-Null }
+```
 
 ## 포트
 
@@ -179,11 +231,11 @@ if (-not $ready) { exit 1 }
 |---|---|
 | Client의 HTTP | `127.0.0.1:5480` |
 | Server의 admin HTTP | `127.0.0.1:5481` |
-| Server의 mesh listen | `0.0.0.0:7701` (advertise `127.0.0.1`) |
-| Client의 mesh listen | `0.0.0.0:7702` (advertise `127.0.0.1`) |
+| Server의 mesh listen | `127.0.0.1:7701` (advertise `127.0.0.1`) |
+| Client의 mesh listen | `127.0.0.1:7702` (advertise `127.0.0.1`) |
 | ClientServer channel | `127.0.0.1:7711` |
 | Fanout publisher | `127.0.0.1:7712` |
-| Server의 stream listen | `0.0.0.0:7721` (WebSocket) |
+| Server의 stream listen | `127.0.0.1:7721` (WebSocket) |
 
 ## 프로젝트
 
@@ -468,11 +520,24 @@ npm start
 ```
 connected: true
 round trip: 6ms          # STREAM request/reply
+actor bound: p1
 bound player: p1         # 연결을 player에 묶는다
-pushed: speedy           # player가 그 연결로 밀어 준다
+pushed: speedy, actor: p1 # connector에서 handle 없이 전송·수신
+actor bound: p2
+bound player: p2
+actor handle: p1
+actor handle: p2
+received actor id: p1
+received actor id: p2
+pushed: speedy-p1, actor: p1           # 각 handle이 자기 push를 수신한다
+pushed: speedy-p2, actor: p2
+actor unbound: p1
+actor unbound: p2
 ```
 
-`pushed`는 client가 nickname 변경 요청의 응답이 아닌 **player가 연결로 보낸 알림**을 받았음을 나타낸다.
+첫 `pushed` 줄은 p1만 묶인 동안 connector에서 handle 없이 전송·수신한 결과다. p2가
+묶인 뒤에는 각 Actor handle이 자기 push를 받고, connector callback도 같은 push의 ActorId를
+읽는다. 두 player는 하나의 연결을 공유하고 packet의 Actor slot이 수신할 player를 선택한다.
 
 ### 12. HTTP client
 
@@ -482,12 +547,16 @@ timeout과 header, gzip·redirect·Basic 인증, download/upload stream, 예외 
 순서대로 확인한다.
 
 
+**Linux · macOS · WSL — bash**
+
 ```bash title="linux"
 cd HttpClient
 npm install
 npm run build
 npm start
 ```
+
+**Windows — PowerShell 7**
 
 ```powershell title="windows"
 cd HttpClient
@@ -501,8 +570,8 @@ npm start
 ```
 first request: p1 rookie
 request shaping: status 200 weight 2
-json body: player created room e9e5fca0-dd78-4fb4-ba8e-3eee41759d3a chat 202
-response kinds: typed 200 raw application/json fetch anonymous
+json body: player 200 room e9e5fca0-dd78-4fb4-ba8e-3eee41759d3a chat 202
+response kinds: typed 200 raw application/json fetch speedy-p2
 compressed response: 200 encoding-removed true
 redirect: 200 p1
 basic auth: without 401 with 200
@@ -541,7 +610,7 @@ $ node dist/Server/main.js
 [Nest] ... LOG [InstanceLoader] ServerModule dependencies initialized
 [Nest] ... LOG [InstanceLoader] DiscoveryModule dependencies initialized
 [Nest] ... LOG [InstanceLoader] ZLinkModule dependencies initialized
-server listening on tcp://0.0.0.0:7701 (mesh "game", routing id "game-server-1")
+server listening on tcp://127.0.0.1:7701 (mesh "game", routing id "game-server-1")
 server admin listening on http://127.0.0.1:5481
 $ node dist/Client/main.js
 [Nest] ... LOG [NestFactory] Starting Nest application...
@@ -719,7 +788,7 @@ weight가 0인 동안 `profile` request는 `errno 0`으로, one-way send는 `One
 | `session-handler` | `Server/Sessions/ping-handler.ts` |
 | `session-actor-bind` | `Server/Sessions/authenticate-handler.ts` |
 | `stream-register` | `Server/main.ts` |
-| `stream-client` · `session-actor-client` | `StreamClient/main.ts` |
+| `stream-client` · `session-actor-client` · `single-actor-send` · `actor-id-receive` · `actor-handle-events` · `actor-handle-send` · `actor-handle-per-handle-receive` · `actor-handle-send-call` · `actor-handle-receive` | `StreamClient/main.ts` |
 | `http-client-create` | `HttpClient/main.ts` |
 | `http-first-request` | `HttpClient/main.ts` |
 | `http-request-shaping` | `HttpClient/main.ts` |
@@ -744,7 +813,6 @@ weight가 0인 동안 `profile` request는 `errno 0`으로, one-way send는 `One
 | handler 생성 | DI 컨테이너가 assembly에서 찾는다 | NestJS `providers`에 직접 올린다. filter도 같다 |
 | filter 등록 | `options.UseFilter<CallLogFilter>()` | `builder.options({ filters: [CallLogFilter] })`. 배열 순서가 실행 순서다 |
 | routing id 고정 | `SetRoutingId(RoutingId.From("game-server-1"))` | `routingId('game-server-1')`. Node의 `RoutingId`는 `string`의 별칭이다 |
-| wildcard bind | `Listen("tcp://0.0.0.0:7201")`만으로 된다 | advertise host를 함께 줘야 한다. 없으면 `ZLinkConfigurationException`으로 startup이 막힌다 |
 | node 직접 handler | `mesh.AddRouteRequestHandler<...>()` | `mesh.addRequestHandler(packetName, Type)`. 이름이 channel 쪽과 같고, `mesh.channel(...)`을 거치지 않는 것으로 구분한다 |
 | Fanout 구독 handler | `AddHandler<TSub, TMsg>()` | `addPublishHandler(packetName, Type)` |
 | ClientServer 호출 | `IZLinkRouteClient.RequestToChannel(...)`가 mesh channel과 ClientServer를 모두 받는다 | **client가 다르다.** mesh channel과 node 직접은 `ZLINK_ROUTE_CLIENT`, ClientServer는 `ZLINK_CHANNEL_CLIENT`다. `ZLinkRouteClient.requestToChannel`은 mesh channel만 찾는다 |
@@ -779,5 +847,4 @@ mirror repository에 포함되지 않는다). 읽은 자리는
 | 내용 | 문서 표기 |
 |---|---|
 | `ZLinkRouteClient`에 `sendToSpot`/`requestToSpot`이 있다 | Node interface 명세 02장 §4가 둘을 `ZLinkRouteClient`에 싣고 인자를 `spotId: SpotId`로 적는다. 공개 계약 `contracts/Channels/RouteCalls.ts`의 `ZLinkRouteClient`에는 둘이 없고(`ZLinkSpotClient` 쪽에 있다), 구현 `DefaultZLinkRouteClient`에는 있으나 인자가 `SpotHandle`이다 |
-| NestJS builder의 Fanout 구독 topic 지정 | 02장 §1의 `ZLinkFanoutChannelBuilder`에는 `subscribe(topic)`·`connect(endpoint)`·`subscriberConnections()`가 있다. `@zlink-systems/nestjs`의 `ZLinkNestFanoutChannelBuilder`에는 셋 다 없고 `enableSubscriber(endpoint?)`만 있다. topic을 하나도 등록하지 않으면 빈 prefix로 전체를 구독한다 |
 | `@zlink-systems/zlink@1.2.0`의 prebuild 범위(framework 0.18.1부터 1.2.1로 해결) | 패키지의 `files`는 `prebuilds/win32-*/*.dll`과 `prebuilds/darwin-*/*.dylib`를 싣도록 적혀 있었다. 1.2.0의 npm tarball에는 `prebuilds/linux-x64/`만 들어 있어 Windows·macOS에서 `npm install`이 source build로 넘어갔다(#656). 1.2.1은 `prebuilds/win32-x64/`를 추가로 담고, `@zlink-systems/framework`는 0.18.1부터 그 버전을 고정한다 — `darwin-*`는 여전히 없다 |

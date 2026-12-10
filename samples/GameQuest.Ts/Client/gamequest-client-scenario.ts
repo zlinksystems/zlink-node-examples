@@ -12,6 +12,7 @@ import {
   unlockFeatureReq
 } from '../Shared/Contracts/messages';
 import type { BrowserHttpClient } from './browser-client-runtime';
+import { SampleNames } from '../Shared/Configuration/sample-names';
 import { zlinkStreamAssert } from '@zlink-systems/stream-connector';
 import type { ZlinkStreamConnector } from '@zlink-systems/stream-connector';
 import type {
@@ -199,8 +200,16 @@ class GameQuestClientScenario {
       .fetch<{ accepted: boolean }>();
     zlinkStreamAssert.ensure(closeOwner.accepted, 'Sample scenario assertion failed.');
 
-    // Close is one-way. Sync observes the completed owner lifecycle before
-    // the next one-way action may start a new Instance activation.
+    zlinkStreamAssert.ensure(
+      lifecycleCompletionPath !== undefined,
+      'Runner lifecycle completion path is required.'
+    );
+    console.log('gamequest-close awaiting-on-closing player=player-alice');
+    const closingObserved = await fetch(
+      `${lifecycleCompletionPath}?stage=${SampleNames.closeObservationStage}`,
+      { signal }
+    );
+    zlinkStreamAssert.ensure(closingObserved.ok, 'Runner OnClosing observation stage failed.');
     const closeSync = await apiBReconnectStream
       .request(syncQuestProgressReq('player-alice'), Object)
       .packetName(PacketNames.syncQuestProgressReq)
@@ -462,10 +471,6 @@ class GameQuestClientScenario {
       .request(killMonsterReq('player-alice', 'wolf', 'desert', 'owner-ready-intent'), Object)
       .packetName(PacketNames.killMonsterReq)
       .submit<KillMonsterRes>(signal);
-    zlinkStreamAssert.ensure(
-      lifecycleCompletionPath !== undefined,
-      'Runner lifecycle completion path is required.'
-    );
     console.log('gamequest-owner awaiting-termination player=player-alice');
     const ownerTermination = await fetch(lifecycleCompletionPath, { signal });
     zlinkStreamAssert.ensure(ownerTermination.ok, 'Runner owner termination stage failed.');

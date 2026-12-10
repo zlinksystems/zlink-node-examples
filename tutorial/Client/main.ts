@@ -6,6 +6,7 @@ import { NestFactory } from '@nestjs/core';
 import {
   ZLINK_CHANNEL_CLIENT,
   ZLINK_FANOUT_CLIENT,
+  ZLINK_FRAMEWORK_RUNTIME,
   ZLINK_ROUTE_CLIENT,
   ZLINK_SPOT_MANAGER,
   ZLINK_SPOT_OUTBOUND,
@@ -17,6 +18,7 @@ import {
 import type {
   ZLinkChannelClient,
   ZLinkFanoutClient,
+  ZLinkFrameworkRuntime,
   ZLinkRouteClient,
   ZLinkSpotManager,
   ZLinkSpotOutbound,
@@ -71,7 +73,7 @@ import { withZLinkErrorResponse, type HttpResult } from './zlink-error-response'
         // This node opens an endpoint too. Both sides listen to become peers.
         const mesh = builder
           .addRouteMesh(TutorialNames.mesh)
-          .listen('tcp://0.0.0.0:7702')
+          .listen('tcp://127.0.0.1:7702')
           .setAdvertiseHost('127.0.0.1');
 
         // client() means this node exposes no handler for the channel; it only calls.
@@ -102,7 +104,8 @@ import { withZLinkErrorResponse, type HttpResult } from './zlink-error-response'
         builder
           .addFanoutChannel(TutorialNames.broadcastChannel)
           .setRoutingIdPrefix('game-client-broadcast')
-          .enablePublisher('tcp://127.0.0.1:7712');
+          .enablePublisher('tcp://127.0.0.1:7712')
+          .setNoDrop(true);
         // --8<-- [end:fanout-publish-register]
 
         // --8<-- [start:spot-client-register]
@@ -150,6 +153,7 @@ function accepted(): HttpResult {
 }
 
 function registerRoutes(
+  runtime: ZLinkFrameworkRuntime,
   route: ZLinkRouteClient,
   channels: ZLinkChannelClient,
   fanout: ZLinkFanoutClient,
@@ -158,6 +162,8 @@ function registerRoutes(
   playerManager: ZLinkActorManager,
   players: ZLinkActorClient
 ): void {
+  map('GET', /^\/ops\/ready$/, async () => ({ status: runtime.status.isReady ? 200 : 503 }));
+
   // --8<-- [start:channel-request-call]
   map('GET', /^\/players\/([^/]+)\/profile$/, async ([playerId]) => {
     // The target is a channel name. Which node answers is decided at call time.
@@ -445,6 +451,7 @@ async function main(): Promise<void> {
     logger: ['error', 'warn', 'log']
   });
   registerRoutes(
+    app.get<ZLinkFrameworkRuntime>(ZLINK_FRAMEWORK_RUNTIME, { strict: false }),
     app.get<ZLinkRouteClient>(ZLINK_ROUTE_CLIENT, { strict: false }),
     app.get<ZLinkChannelClient>(ZLINK_CHANNEL_CLIENT, { strict: false }),
     app.get<ZLinkFanoutClient>(ZLINK_FANOUT_CLIENT, { strict: false }),

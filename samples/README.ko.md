@@ -19,10 +19,12 @@ TicTacToe만 MeshNode peer endpoint를 수동으로 설정한다. 다른 sample�
 구성할 때 Redis Location Store를 사용한다.
 
 업무 흐름, 메시지 계약과 smoke 순서 같은 언어 중립 내용은 저장소의
-[framework 공통 sample 문서](../../../doc/framework/common/sample/README.ko.md)가 소유한다(저장소
+[framework 공통 sample 문서](https://github.com/zlink-systems/zlink/blob/main/framework/doc/framework/common/sample/README.ko.md)가 소유한다(저장소
 안에서만 열린다 — 실행에는 필요 없다).
 
 ## 전제 조건
+
+bash 블록은 Linux·macOS·WSL에서, PowerShell 블록은 Windows PowerShell 7에서 실행한다. `cmd`는 지원하지 않는다.
 
 - **Node.js 22 이상.** `@zlink-systems/zlink`가 `"engines": { "node": ">=22" }`를 선언한다.
   `node --version`으로 확인한다. `@zlink-systems/framework` 0.18.1부터는 Windows용
@@ -31,10 +33,11 @@ TicTacToe만 MeshNode peer endpoint를 수동으로 설정한다. 다른 sample�
 - **Docker Desktop(또는 Docker Engine)이 실행 중이어야 한다.** 추가 요구 사항은 없다. 각 sample runner가
   Redis container(`redis:7.2-alpine`)를 직접 만들고 종료 시 제거하므로, Redis를 따로 설치하거나
   실행할 필요가 없다.
-- **Chromium이 필요한 샘플은 Playwright를 그 샘플 디렉터리에서 설치한다.** `ShoppingMall.Ts`를 뺀
+- **독립 sample에서 Chromium이 필요하면 Playwright를 그 sample 디렉터리에 설치한다.** `ShoppingMall.Ts`를 뺀
   나머지 sample(`ZoneWorld` 포함)이 client를 실제 Chromium에서 실행한다 — 위 표의 「client 실행
-  환경」 참고. `npm install` 뒤 그 샘플 디렉터리에서 `npm run browser:install`을 한 번 실행하면
-  된다. `ShoppingMall.Ts`는 Node.js HTTP client이므로 이 설치가 필요 없다.
+  환경」 참고. `npm install` 뒤 그 sample 디렉터리에서 `npm run browser:install`을 한 번 실행하면
+  된다. 저장소 안에서는 아래 workspace 명령을 사용한다. `ShoppingMall.Ts`는 Node.js HTTP
+  client이므로 이 설치가 필요 없다.
 
 ## 내려받기와 설치
 
@@ -43,11 +46,15 @@ TicTacToe만 MeshNode peer endpoint를 수동으로 설정한다. 다른 sample�
 `@zlink-systems/*`를 그 샘플이 고정한 버전으로 npm registry에서 받는다. workspace가 아니므로
 샘플마다 따로 설치한다.
 
+**Linux · macOS · WSL — bash**
+
 ```bash title="linux"
 cd Bingo.Ts
 npm install
 npm run browser:install   # Chromium을 쓰는 샘플만(ShoppingMall.Ts 제외)
 ```
+
+**Windows — PowerShell 7**
 
 ```powershell title="windows"
 Set-Location Bingo.Ts
@@ -60,19 +67,41 @@ npm run browser:install   # Chromium을 쓰는 샘플만(ShoppingMall.Ts 제외)
 sample만 설치해도 된다.
 
 저장소 안에서 Node framework workspace를 함께 쓰는 경우에는 workspace root에서 한 번에
-준비할 수 있다.
+준비할 수 있다. workspace가 `.artifacts/node-install/npm/`의 로컬 tarball을 참조하므로
+`npm ci` 전에 binding과 HTTP client package를 만든다. sample이 연결할 framework `dist`도
+빌드한다. sample 디렉터리마다 `npm install`을 실행하지 않는다.
 
-```bash
+**Linux · WSL — bash (저장소 root에서)**
+
+```bash title="linux"
+scripts/local-package/build-wsl.sh node
+scripts/local-package/http-client/build-wsl.sh node
 cd framework/languages/node
+npm ci
+npm run build
+npm run browser:install
+```
+
+**Windows — PowerShell 7 (저장소 root에서)**
+
+```powershell title="windows"
+$prefix = & .\scripts\local-package\core\fetch-release.ps1
+.\scripts\local-package\node\build-windows.ps1 -CorePrefix $prefix
+.\framework\languages\node\build-windows.ps1 -SkipSamples
+Set-Location framework/languages/node
 npm ci
 npm run browser:install
 ```
 
+Windows framework 빌드가 로컬 HTTP client tarball과 framework `dist`를 만든다.
+
 ## 빌드
 
-따로 빌드하지 않는다. 각 샘플의 `npm run sample`(→ `run_sample.*`가 부른다)이 실행 전에
+설치 뒤에 sample을 따로 빌드하지 않는다. 각 샘플의 `npm run sample`(→ `run_sample.*`가 부른다)이 실행 전에
 `npm run build`를 자동으로 호출한다. Windows에서 여러 샘플을 미리 한꺼번에 빌드해 두려면
 `build_samples.ps1`을 쓴다.
+
+**Windows — PowerShell 7**
 
 ```powershell title="windows"
 ./build_samples.ps1 Bingo.Ts TicTacToe.Ts
@@ -87,9 +116,13 @@ Linux·WSL에는 별도 빌드 단계가 없다 — 아래 「실행」의 `run_
 샘플마다 `run_sample.sh`(Linux·WSL)와 `run_sample.ps1`(Windows)이 있고, 한 번의 호출은 샘플
 하나를 실행한다. 이 디렉터리에서 그대로 호출한다.
 
+**Linux · macOS · WSL — bash**
+
 ```bash title="linux"
 ./Bingo.Ts/run_sample.sh
 ```
+
+**Windows — PowerShell 7**
 
 ```powershell title="windows"
 ./Bingo.Ts/run_sample.ps1
@@ -98,7 +131,7 @@ Linux·WSL에는 별도 빌드 단계가 없다 — 아래 「실행」의 `run_
 모든 sample을 확인하려면 경로의 `Bingo.Ts` 자리에 `DeliveryDispatch.Ts`, `GameQuest.Ts`,
 `ShoppingMall.Ts`, `SupportChat.Ts`, `TicTacToe.Ts`, `ZoneWorld`를 차례로 넣어 각각 실행한다
 (`ZoneWorld`에만 `.Ts` 접미사가 없다). 실행 방법의 세부 기준은 저장소의
-[공통 sample 문서](../../../doc/framework/common/sample/README.ko.md) 「샘플 실행 스크립트와
+[공통 sample 문서](https://github.com/zlink-systems/zlink/blob/main/framework/doc/framework/common/sample/README.ko.md) 「샘플 실행 스크립트와
 Redis 격리 기준」 절이 소유한다.
 
 Runner는 역할별 설정 파일 생성, server 시작, Redis container 실행, readiness 확인, client
@@ -107,6 +140,8 @@ self-check와 정리를 모두 담당한다 — Redis를 미리 실행할 필요
 확인할 수 있다.
 
 ## 검증
+
+examples-smoke는 이 블록을 그대로 실행한다.
 
 각 runner는 성공하면 표준 출력 마지막 줄에 `PASS <Sample>`을 기록하고 종료 코드 `0`으로 끝난다.
 
@@ -151,5 +186,5 @@ runtime으로 사용되지 않는다.
 `ZoneWorld/Browser/`가 이 언어의 browser UI다 — 저장소 안에서는 모든 언어 server에 연결하는
 공유 TypeScript 소스(`framework/languages/shared_sample/zoneworld/client/`)와 같은 내용이고,
 이 디렉터리 하나만으로도 완결된다. 자세한 connector 사용법은 저장소의
-[TypeScript Stream Connector guide](../../../doc/framework/node/guide/stream-connector/README.ko.md)를
+[TypeScript Stream Connector guide](https://github.com/zlink-systems/zlink/blob/main/framework/doc/framework/node/guide/stream-connector/README.ko.md)를
 참고한다.
