@@ -2,7 +2,7 @@
 
 # ZLink Node examples
 
-A read-only mirror of framework examples in [zlink-systems/zlink](https://github.com/zlink-systems/zlink).
+A read-only mirror of framework examples in [zlinksystems/zlink](https://github.com/zlinksystems/zlink).
 `main` is the latest release
 plus the fixes merged since; each release is the tag `vA.B.C` (the framework version). Send
 issues and pull requests to the source repository — this one accepts no PRs.

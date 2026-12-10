@@ -2,7 +2,7 @@
 
 # ZLink Node examples
 
-이 저장소는 [zlink-systems/zlink](https://github.com/zlink-systems/zlink)의
+이 저장소는 [zlinksystems/zlink](https://github.com/zlinksystems/zlink)의
 framework 예제 코드를 그대로 내보낸 읽기 전용 저장소다. 코드는
 원본 저장소에서만 고치고, 그 결과가 이곳에 자동으로 실린다. `main`에는 가장 최근 릴리스와
 그 뒤 원본에 합쳐진 수정이 들어 있고, 릴리스마다 framework 버전과 같은 이름의 태그
